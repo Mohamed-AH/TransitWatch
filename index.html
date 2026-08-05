@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TransitRadar — Global Chokepoints Monitor</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Inter & IBM Plex Mono Fonts -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  /* Default Dark Theme Variables */
+  --bg: #0a0f16;
+  --panel: #0f151f;
+  --panel-2: #131b27;
+  --border: #1e2a3a;
+  --border-soft: #182230;
+  --text: #dbe4ef;
+  --muted: #7d8b9d;
+  --faint: #556274;
+  --accent: #3aa0ff;
+  --green: #2fd180;
+  --red: #ff4d5e;
+  --amber: #f5a623;
+
+  --c-crude: #ff6b57;
+  --c-products: #f5a623;
+  --c-lng: #38d1c0;
+  --c-lpg: #b07ce8;
+  --c-container: #4a90d9;
+  --c-bulk: #8d99ae;
+  --c-service: #6f7f8f;
+  --c-dark: #ff2d55;
+  
+  --shadow: rgba(0, 0, 0, 0.4);
+  --glass: rgba(13, 19, 29, 0.92);
+}
+
+:root.light-theme {
+  /* Day / Light Theme Variables */
+  --bg: #f3f4f6;
+  --panel: #ffffff;
+  --panel-2: #f9fafb;
+  --border: #d1d5db;
+  --border-soft: #e5e7eb;
+  --text: #1f2937;
+  --muted: #4b5563;
+  --faint: #9ca3af;
+  --accent: #1d4ed8;
+  --green: #10b981;
+  --red: #ef4444;
+  --amber: #f59e0b;
+
+  --c-crude: #dc2626;
+  --c-products: #d97706;
+  --c-lng: #0d9488;
+  --c-lpg: #7c3aed;
+  --c-container: #2563eb;
+  --c-bulk: #4b5563;
+  --c-service: #6b7280;
+  --c-dark: #e11d48;
+  
+  --shadow: rgba(31, 41, 55, 0.1);
+  --glass: rgba(255, 255, 255, 0.92);
+}
+
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:'Inter',system-ui,-apple-system,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  font-size:13px;
+  overflow:hidden;
+  transition: background 0.3s ease, color 0.3s ease;
+}
+.mono{font-family:'IBM Plex Mono',monospace}
+
+/* ================= LAYOUT ================= */
+#app{display:flex;flex-direction:column;height:100vh}
+header{
+  height:56px;flex:0 0 56px;display:flex;align-items:center;gap:14px;
+  padding:0 16px;background:var(--panel);border-bottom:1px solid var(--border);
+  z-index:1200;position:relative;
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+#main{flex:1;display:flex;min-height:0;position:relative}
+#sidebar{
+  width:325px;flex:0 0 325px;background:var(--panel);
+  border-right:1px solid var(--border);display:flex;flex-direction:column;
+  min-height:0;z-index:1100;
+  transition: background 0.3s ease, border-color 0.3s ease;
+}
+#map{flex:1;background:var(--bg)}
+.leaflet-container{background:var(--bg);font-family:'Inter',sans-serif}
+
+/* ================= HEADER CONTROLS ================= */
+.brand{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.brand-mark{
+  width:30px;height:30px;border-radius:8px;
+  background:linear-gradient(135deg,#1d5fd1,#3aa0ff);
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;color:#fff;
+}
+.brand h1{font-size:16px;font-weight:800;letter-spacing:-.02em}
+
+/* Dynamic Region Dropdown Hub */
+.region-hub {
+  display: flex;
+  align-items: center;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  border-radius: 20px;
+  gap: 8px;
+  box-shadow: 0 1px 3px var(--shadow);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.region-hub:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(58, 160, 255, 0.2);
+}
+.region-hub-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.region-hub-select {
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding-right: 4px;
+}
+.region-hub-select option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+.hdr-divider{width:1px;height:24px;background:var(--border)}
+
+.feed-badge{
+  display:flex;align-items:center;gap:7px;font-size:11px;font-weight:600;
+  padding:6px 12px;border-radius:20px;border:1px solid var(--border);
+  background:var(--panel-2);color:var(--muted);white-space:nowrap;cursor:pointer;
+  transition: all 0.2s ease;
+}
+.feed-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--amber);animation:pulse 2s infinite}
+.feed-badge.live .dot{background:var(--green)}
+.feed-badge.live{color:var(--green);border-color:rgba(47,209,128,.35)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+#searchBox{
+  flex:1;max-width:240px;background:var(--panel-2);border:1px solid var(--border);
+  border-radius:8px;padding:8px 12px 8px 32px;color:var(--text);font-size:12.5px;outline:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%237d8b9d' stroke-width='2' viewBox='0 0 24 24'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:10px center;
+  transition: border-color 0.2s;
+}
+#searchBox:focus{border-color:var(--accent)}
+
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+.utc-clock{text-align:right;line-height:1.25}
+.utc-clock .t{font-size:14px;font-weight:600}
+.utc-clock .z{font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+
+.icon-btn{
+  width:34px;height:34px;border-radius:8px;border:1px solid var(--border);
+  background:var(--panel-2);color:var(--muted);cursor:pointer;display:flex;
+  align-items:center;justify-content:center;font-size:15px;
+  transition: all 0.2s ease;
+}
+.icon-btn:hover{color:var(--text);border-color:var(--accent);background:var(--panel)}
+
+/* ================= SIDEBAR ================= */
+.tabs{display:flex;border-bottom:1px solid var(--border);flex:0 0 auto}
+.tab{
+  flex:1;text-align:center;padding:12px 0;font-size:11.5px;font-weight:600;color:var(--muted);
+  cursor:pointer;border-bottom:2px solid transparent;text-transform:uppercase;letter-spacing:.05em;
+  transition: all 0.2s;
+}
+.tab.active{color:var(--text);border-bottom-color:var(--accent)}
+.tab .cnt{color:var(--faint);font-weight:500}
+.filters{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px;border-bottom:1px solid var(--border-soft);flex:0 0 auto}
+.chip{
+  font-size:11px;font-weight:600;padding:4px 10px;border-radius:14px;cursor:pointer;
+  border:1px solid var(--border);color:var(--muted);background:transparent;display:flex;align-items:center;gap:5px;
+  transition: all 0.2s;
+}
+.chip .sw{width:8px;height:8px;border-radius:2px}
+.chip.on{color:var(--text);background:var(--panel-2);border-color:var(--border)}
+.chip.off{opacity:.38}
+#listWrap{flex:1;overflow-y:auto;min-height:0}
+
+.v-row{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;cursor:pointer;
+  border-bottom:1px solid var(--border-soft);
+  transition: background 0.2s;
+}
+.v-row:hover{background:var(--panel-2)}
+.v-row.sel{background:rgba(29, 95, 209, 0.12);box-shadow:inset 3px 0 0 var(--accent)}
+.v-ic{width:26px;height:26px;border-radius:6px;flex:0 0 26px;display:flex;align-items:center;justify-content:center}
+.v-ic svg{width:14px;height:14px}
+.v-name{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-sub{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.v-right{text-align:right;line-height:1.3;flex:0 0 auto}
+.v-sog{font-size:11.5px;font-weight:600}
+.v-st{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.badge-dark{
+  font-size:9px;font-weight:700;color:#fff;background:var(--c-dark);
+  padding:1px 5px;border-radius:3px;letter-spacing:.05em;animation:pulse 1.6s infinite;
+}
+
+/* Events */
+.ev-row{padding:10px 12px;border-bottom:1px solid var(--border-soft)}
+.ev-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:3px}
+.ev-type{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.ev-time{font-size:10px;color:var(--faint)}
+.ev-body{font-size:11.5px;color:var(--muted);line-height:1.45}
+.ev-body b{color:var(--text);font-weight:600;cursor:pointer}
+.ev-body b:hover{color:var(--accent)}
+
+/* ================= MAP OVERLAYS ================= */
+.map-overlay{position:absolute;z-index:1000}
+#kpiStrip{
+  bottom:14px;left:339px;display:flex;gap:10px;flex-wrap:wrap;max-width:calc(100% - 530px);
+}
+.kpi{
+  background:var(--glass);border:1px solid var(--border);border-radius:10px;
+  padding:9px 14px;min-width:128px;backdrop-filter:blur(6px);
+  box-shadow: 0 4px 12px var(--shadow);
+  transition: background 0.3s, border-color 0.3s;
+}
+.kpi .k-label{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:3px}
+.kpi .k-val{font-size:17px;font-weight:700;letter-spacing:-.01em}
+.kpi .k-sub{font-size:10px;color:var(--faint);margin-top:2px}
+.k-val .up{color:var(--green);font-size:11px}
+.k-val .dn{color:var(--red);font-size:11px}
+
+#legend{
+  bottom:14px;right:14px;background:var(--glass);border:1px solid var(--border);
+  border-radius:10px;padding:10px 12px;backdrop-filter:blur(6px);font-size:11px;
+  box-shadow: 0 4px 12px var(--shadow);
+  transition: background 0.3s, border-color 0.3s;
+}
+#legend .lg-title{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;margin-bottom:7px;font-weight:600}
+.lg-item{display:flex;align-items:center;gap:7px;margin-bottom:4px;color:var(--text)}
+.lg-item .sw{width:9px;height:9px;border-radius:2px}
+
+#timeCtl{
+  top:14px;right:14px;display:flex;gap:2px;background:var(--glass);
+  border:1px solid var(--border);border-radius:8px;padding:3px;backdrop-filter:blur(6px);
+  box-shadow: 0 4px 12px var(--shadow);
+}
+#timeCtl button{
+  border:0;background:transparent;color:var(--muted);font-size:11px;font-weight:600;
+  padding:4px 10px;border-radius:6px;cursor:pointer;font-family:'Inter',sans-serif;
+  transition: all 0.2s;
+}
+#timeCtl button.on{background:var(--accent);color:#fff}
+
+#riskBar{
+  top:14px;left:339px;background:var(--glass);border:1px solid var(--border);
+  border-radius:10px;padding:10px 14px;backdrop-filter:blur(6px);width:230px;
+  box-shadow: 0 4px 12px var(--shadow);
+}
+#riskBar .r-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+#riskBar .r-title{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;font-weight:600}
+#riskBar .r-score{font-size:15px;font-weight:800;color:var(--amber)}
+#riskBar .r-track{height:5px;border-radius:3px;background:var(--border-soft);overflow:hidden;margin-bottom:6px}
+#riskBar .r-fill{height:100%;width:72%;border-radius:3px;background:linear-gradient(90deg,var(--green),var(--amber) 55%,var(--red))}
+#riskBar .r-note{font-size:10.5px;color:var(--muted);line-height:1.45}
+
+/* ================= DETAIL CARD ================= */
+#detail{
+  position:absolute;top:14px;right:14px;width:312px;z-index:1150;
+  background:var(--glass);border:1px solid var(--border);border-radius:12px;
+  backdrop-filter:blur(8px);display:none;overflow:hidden;
+  box-shadow:0 12px 40px var(--shadow);
+}
+#detail.open{display:block}
+.d-head{padding:14px 16px 12px;border-bottom:1px solid var(--border-soft);position:relative}
+.d-close{position:absolute;top:10px;right:10px;background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer}
+.d-close:hover{color:var(--text)}
+.d-type-tag{font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;padding:2px 7px;border-radius:4px;display:inline-block;margin-bottom:6px}
+.d-name{font-size:17px;font-weight:700;letter-spacing:-.01em;padding-right:20px}
+.d-flag{font-size:11.5px;color:var(--muted);margin-top:3px}
+.d-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border-soft)}
+.d-cell{background:var(--panel);padding:9px 16px}
+.d-cell .dl{font-size:9.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.d-cell .dv{font-size:12.5px;font-weight:600;margin-top:2px}
+.d-foot{padding:10px 16px;border-top:1px solid var(--border-soft);font-size:10.5px;color:var(--faint);display:flex;justify-content:space-between}
+.d-alert{
+  margin:10px 16px 2px;padding:8px 10px;border-radius:8px;font-size:11px;line-height:1.45;
+  background:rgba(255,45,85,.1);border:1px solid rgba(255,45,85,.35);color:#ff8f9b;display:none;
+}
+
+/* ================= MODAL OVERLAYS ================= */
+.modal-bg{
+  position:fixed;inset:0;background:rgba(4,8,14,.7);z-index:2000;display:none;
+  align-items:center;justify-content:center;backdrop-filter:blur(3px);
+}
+.modal-bg.open{display:flex}
+.modal{
+  width:440px;background:var(--panel);border:1px solid var(--border);border-radius:14px;
+  padding:22px;box-shadow:0 24px 70px var(--shadow);
+}
+.modal h2{font-size:16px;font-weight:700;margin-bottom:8px}
+.modal p{font-size:12px;color:var(--muted);line-height:1.6;margin-bottom:12px}
+.modal label{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:0.05em;color:var(--muted);margin-bottom:5px;font-weight:600}
+.modal input{
+  width:100%;background:var(--panel-2);border:1px solid var(--border);border-radius:8px;
+  padding:9px 12px;color:var(--text);font-size:12.5px;outline:none;margin-bottom:12px;
+  font-family:'Inter',sans-serif;
+}
+.modal input:focus{border-color:var(--accent)}
+.modal .row{display:flex;gap:8px;justify-content:flex-end}
+
+/* Shared Buttons */
+.btn{
+  padding:8px 16px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;
+  border:1px solid var(--border);background:var(--panel-2);color:var(--text);font-family:'Inter',sans-serif;
+  transition: all 0.2s;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.btn:hover{background:var(--panel);border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#2b8fee;opacity:0.95}
+
+#wsStatus{font-size:11px;margin-bottom:12px;min-height:15px}
+.status-grid-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 11px;
+}
+
+/* Contact Hub specifics */
+.about-card {
+  border-top: 1px solid var(--border-soft);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.contact-btn {
+  width: 100%;
+  margin-top: 8px;
+  gap: 6px;
+}
+
+/* ================= VESSEL MARKERS ================= */
+.vessel-icon{background:none;border:none}
+.vessel-icon svg{overflow:visible;filter:drop-shadow(0 0 2px rgba(0,0,0,.9))}
+.vm-sel svg path{stroke:#fff!important;stroke-width:1.6px!important}
+.port-label{
+  background:none;border:none;color:#93a5ba;font-size:10px;font-weight:600;
+  text-shadow:0 1px 3px #000,0 0 6px #000;white-space:nowrap;font-family:'Inter',sans-serif;
+}
+.port-dot{background:#93a5ba;border-radius:50%;border:1.5px solid #0b1826}
+.leaflet-tooltip.v-tip{
+  background:var(--panel);border:1px solid var(--border);color:var(--text);
+  font-size:11px;font-weight:600;border-radius:6px;padding:4px 8px;
+  box-shadow:0 4px 14px var(--shadow);
+}
+.leaflet-tooltip.v-tip::before{display:none}
+
+/* Scrollbars */
+::-webkit-scrollbar{width:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+
+@media (max-width:900px){
+  #sidebar{display:none}
+  #kpiStrip{left:14px;max-width:calc(100% - 28px)}
+  #detail{width:calc(100% - 28px)}
+  #riskBar{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ============ HEADER ============ -->
+  <header>
+    <div class="brand">
+      <div class="brand-mark">T</div>
+      <h1>TransitRadar</h1>
+    </div>
+    
+    <div class="hdr-divider"></div>
+    
+    <!-- Ultra-Prominent Focus Area Selector -->
+    <div class="region-hub">
+      <span class="region-hub-label">Focus Area</span>
+      <select id="headerRegionSelect" class="region-hub-select"></select>
+    </div>
+
+    <div class="feed-badge" id="feedBadge" title="Click to configure live AIS feed">
+      <span class="dot"></span><span id="feedLabel">SIMULATED FEED</span>
+    </div>
+
+    <input id="searchBox" type="text" placeholder="Search vessel, IMO or MMSI…" autocomplete="off">
+    
+    <div class="hdr-right">
+      <div class="utc-clock">
+        <div class="t mono" id="clockUtc">--:--:--</div>
+        <div class="z">UTC · <span id="clockGst">--:--</span> LOCAL</div>
+      </div>
+      
+      <!-- Day/Night Toggle Button -->
+      <button class="icon-btn" id="themeToggleBtn" title="Toggle theme (Day/Night)">
+        <svg id="themeToggleIcon" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+          <path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/>
+        </svg>
+      </button>
+
+      <button class="icon-btn" id="aboutBtn" title="About & Contact info">ℹ</button>
+      <button class="icon-btn" id="settingsBtn" title="Live AIS credentials">⚙</button>
+    </div>
+  </header>
+
+  <div id="main">
+    <!-- ============ SIDEBAR ============ -->
+    <div id="sidebar">
+      <div class="tabs">
+        <div class="tab active" data-tab="vessels">Vessels <span class="cnt" id="vesselCnt">(0)</span></div>
+        <div class="tab" data-tab="events">Events <span class="cnt" id="eventCnt">(0)</span></div>
+      </div>
+      <div class="filters" id="typeFilters"></div>
+      <div id="listWrap">
+        <div id="vesselList"></div>
+        <div id="eventList" style="display:none"></div>
+      </div>
+    </div>
+
+    <!-- ============ MAP ============ -->
+    <div id="map"></div>
+
+    <!-- Map Overlays -->
+    <div class="map-overlay" id="riskBar">
+      <div class="r-head">
+        <span class="r-title">Transit Risk Index</span>
+        <span class="r-score" id="riskScore">2.4</span>
+      </div>
+      <div class="r-track"><div class="r-fill" id="riskFill"></div></div>
+      <div class="r-note" id="riskNote">Baseline — Highly regulated TSS corridor with extensive coastal radar. Standard maritime safety rules apply.</div>
+    </div>
+
+    <div class="map-overlay" id="timeCtl">
+      <button data-speed="1">LIVE 1×</button>
+      <button data-speed="60" class="on">60×</button>
+      <button data-speed="300">300×</button>
+    </div>
+
+    <div class="map-overlay" id="kpiStrip">
+      <div class="kpi">
+        <div class="k-label">Global Energy Flow</div>
+        <div class="k-val" id="kpiFlow">20.5M <span class="dn">▾</span></div>
+        <div class="k-sub">bbl/day · ≈20% of global supply</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Vessels In View</div>
+        <div class="k-val" id="kpiVessels">—</div>
+        <div class="k-sub"><span id="kpiTankers">—</span> tankers · <span id="kpiDark">0</span> dark</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Transits (24h)</div>
+        <div class="k-val" id="kpiTransits">104</div>
+        <div class="k-sub"><span id="kpiTankerTransits">41</span> tanker transits</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">Threat Interference</div>
+        <div class="k-val" style="color:var(--amber)" id="threatKpi">BASELINE</div>
+        <div class="k-sub" id="threatKpiSub">standard routing procedures</div>
+      </div>
+    </div>
+
+    <div class="map-overlay" id="legend">
+      <div class="lg-title">Vessel Class</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-crude)"></span>Crude Tanker</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-products)"></span>Products / Chem</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-lng)"></span>LNG Carrier</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-lpg)"></span>LPG Carrier</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-container)"></span>Container</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-bulk)"></span>Bulk / GC</div>
+      <div class="lg-item"><span class="sw" style="background:var(--c-dark)"></span>Dark Activity</div>
+    </div>
+
+    <!-- ============ DETAIL CARD ============ -->
+    <div id="detail">
+      <div class="d-head">
+        <button class="d-close" id="detailClose">✕</button>
+        <span class="d-type-tag" id="dType">CRUDE TANKER</span>
+        <div class="d-name" id="dName">—</div>
+        <div class="d-flag" id="dFlag">—</div>
+        <div class="d-alert" id="dAlert"></div>
+      </div>
+      <div class="d-grid">
+        <div class="d-cell"><div class="dl">Speed</div><div class="dv mono" id="dSog">—</div></div>
+        <div class="d-cell"><div class="dl">Course</div><div class="dv mono" id="dCog">—</div></div>
+        <div class="d-cell"><div class="dl">Status</div><div class="dv" id="dStatus">—</div></div>
+        <div class="d-cell"><div class="dl">Draught</div><div class="dv mono" id="dDraught">—</div></div>
+        <div class="d-cell"><div class="dl">Destination</div><div class="dv" id="dDest">—</div></div>
+        <div class="d-cell"><div class="dl">ETA</div><div class="dv mono" id="dEta">—</div></div>
+        <div class="d-cell"><div class="dl">DWT</div><div class="dv mono" id="dDwt">—</div></div>
+        <div class="d-cell"><div class="dl">Built</div><div class="dv mono" id="dBuilt">—</div></div>
+        <div class="d-cell"><div class="dl">MMSI</div><div class="dv mono" id="dMmsi">—</div></div>
+        <div class="d-cell"><div class="dl">IMO</div><div class="dv mono" id="dImo">—</div></div>
+      </div>
+      <div class="d-foot">
+        <span id="dPos" class="mono">—</span>
+        <span id="dLast">AIS: just now</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ CONFIGURATION MODAL ============ -->
+<div id="modalBg" class="modal-bg">
+  <div class="modal">
+    <h2>Secure Live AIS Config</h2>
+    <p>
+      Monitoring focus area is tracked via local volunteer telemetry. Non-responsive zones will transition status indicators dynamically.
+    </p>
+    
+    <label for="apiKeyInput">aisstream.io API key</label>
+    <input id="apiKeyInput" type="text" placeholder="e6a2415..." spellcheck="false">
+
+    <div class="status-grid-row">
+      <span style="color:var(--muted)">Region State Verification:</span>
+      <button class="btn" id="resetStatusesBtn" style="padding:2px 8px; font-size:10px;">Clear Cached States</button>
+    </div>
+
+    <div id="wsStatus"></div>
+    <div class="row" style="margin-top:14px;">
+      <button class="btn" id="modalDisconnect">Use Simulation</button>
+      <button class="btn" id="modalCancel">Close</button>
+      <button class="btn primary" id="modalConnect">Connect Live</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ ABOUT & CONTACT MODAL ============ -->
+<div id="aboutModalBg" class="modal-bg">
+  <div class="modal">
+    <h2>About TransitRadar Monitor</h2>
+    <p>
+      This platform provides real-time geospatial awareness and anomaly detection across critical oceanic choke points. Integrating live serverless edge processing, the suite classifies vessel profiles, alerts on dark operations, and gauges immediate route threat indices.
+    </p>
+    <p>
+      By bypassing core client-side parsing bottlenecks directly at the serverless worker runtime, the interface receives normalized, highly efficient text streams optimized for visual rendering.
+    </p>
+    
+    <div class="about-card">
+      <label>Development & Support Contact</label>
+      <p style="margin-bottom: 8px;">
+        For telemetry partnerships, server integration proposals, or custom feature requests, please contact the development team:
+      </p>
+      <a href="mailto:mojed+shiptrack@intigriti.me" class="btn primary contact-btn">
+        ✉ Email: mojed+shiptrack@intigriti.me
+      </a>
+    </div>
+
+    <div class="row" style="margin-top:16px;">
+      <button class="btn" id="aboutModalCloseBtn">Close</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ---------------- environment config resolver ---------------- */
+let SECURE_PROXY_URL = '';
+
+async function resolveProxyConfig() {
+  try {
+    const response = await fetch('/api/config');
+    if (response.ok) {
+      const config = await response.json();
+      if (config.workerUrl) {
+        SECURE_PROXY_URL = config.workerUrl;
+        console.log('Secure Cloudflare proxy resolved dynamically:', SECURE_PROXY_URL);
+      }
+    }
+  } catch (err) {
+    console.log('Using default fallback proxy gateway.');
+  }
+}
+
+// Global Coverage Database & Dynamic Tracker
+const REGIONS = {
+  englishchannel: {
+    name: 'English Channel',
+    center: [50.6, 1.2],
+    zoom: 8,
+    bounds: [[49.0, -1.5], [52.0, 3.5]],
+    aisBbox: [[50.0, 0.5], [51.3, 2.0]],
+    riskNote: 'Baseline — Highly regulated TSS corridor with extensive coastal radar. Standard maritime safety rules apply.',
+    riskScore: '2.4',
+    threat: 'BASELINE',
+    threatSub: 'standard routing procedures',
+    ports: [
+      { n: 'Dover', p: [51.125, 1.32] },
+      { n: 'Calais', p: [50.963, 1.84] },
+      { n: 'Dunkerque', p: [51.045, 2.37] },
+      { n: 'Le Havre', p: [49.482, 0.11] },
+      { n: 'Dover Strait anchorage', p: [51.02, 1.55] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[49.7, -0.2], [50.1, 0.4], [50.5, 1.1], [50.9, 1.6], [51.2, 2.0], [51.5, 2.5]],
+        dest: 'east',
+      },
+      inbound: {
+        pts: [[51.5, 2.4], [51.1, 1.9], [50.8, 1.4], [50.4, 0.9], [50.0, 0.2], [49.6, -0.4]],
+        dest: 'west',
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const separator = L.polyline([[50.7, 1.1], [50.9, 1.5], [51.1, 1.8]], { color: '#38d1c0', weight: 2, opacity: 0.6, dashArray: '4 4' })
+        .bindTooltip('TSS Separation Zone', { className: 'v-tip', sticky: true });
+      return [separator];
+    }
+  },
+  malacca: {
+    name: 'Strait of Malacca',
+    center: [1.32, 103.80],
+    zoom: 9,
+    bounds: [[-1.0, 100.5], [3.5, 106.5]],
+    aisBbox: [[1.0, 103.3], [1.5, 104.5]],
+    riskNote: 'Moderate — Extreme vessel density. Localized piracy and boarding risks reported in Eastbound Singapore Strait lanes.',
+    riskScore: '5.1',
+    threat: 'MODERATE',
+    threatSub: 'piracy boardings (Singapore)',
+    ports: [
+      { n: 'Singapore', p: [1.264, 103.84] },
+      { n: 'Batam', p: [1.144, 104.01] },
+      { n: 'Port Klang', p: [3.001, 101.39] },
+      { n: 'Johor Bahru', p: [1.455, 103.76] },
+      { n: 'Malacca OPL', p: [1.31, 103.45] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[2.0, 102.3], [1.7, 102.8], [1.4, 103.2], [1.2, 103.6], [1.22, 104.0], [1.32, 104.4], [1.5, 104.9]],
+        dest: 'east',
+      },
+      inbound: {
+        pts: [[1.5, 105.0], [1.30, 104.4], [1.19, 104.0], [1.17, 103.6], [1.37, 103.2], [1.68, 102.8], [1.98, 102.3]],
+        dest: 'west',
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const eastLane = L.polyline([[2.0, 102.3], [1.4, 103.2], [1.2, 103.6], [1.22, 104.0], [1.5, 104.9]], { color: '#3aa0ff', weight: 1.5, opacity: 0.6, dashArray: '6 6' })
+        .bindTooltip('Strait Traffic Lane - Eastbound', { className: 'v-tip', sticky: true });
+      return [eastLane];
+    }
+  },
+  gibraltar: {
+    name: 'Strait of Gibraltar',
+    center: [35.95, -5.45],
+    zoom: 9,
+    bounds: [[34.5, -7.0], [37.5, -3.5]],
+    aisBbox: [[35.8, -6.1], [36.2, -5.1]],
+    riskNote: 'Baseline — Standard Traffic Separation Scheme active. Dense container transits navigating Gibraltar OPL anchorage.',
+    riskScore: '3.1',
+    threat: 'BASELINE',
+    threatSub: 'high density commercial corridors',
+    ports: [
+      { n: 'Algeciras', p: [36.13, -5.44] },
+      { n: 'Gibraltar Port', p: [36.14, -5.36] },
+      { n: 'Ceuta', p: [35.89, -5.31] },
+      { n: 'Tangier Med', p: [35.89, -5.50] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[35.92, -6.2], [35.93, -5.8], [35.94, -5.5], [36.01, -5.2], [36.08, -4.8]],
+        dest: 'east'
+      },
+      inbound: {
+        pts: [[36.10, -4.8], [36.02, -5.2], [35.93, -5.5], [35.91, -5.8], [35.89, -6.2]],
+        dest: 'west'
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const tssSep = L.polyline([[35.96, -5.8], [35.97, -5.5], [35.99, -5.3]], { color: '#38d1c0', weight: 1.8, opacity: 0.5, dashArray: '5 5' })
+        .bindTooltip('Gibraltar TSS Separation Corridor', { className: 'v-tip', sticky: true });
+      return [tssSep];
+    }
+  },
+  rotterdam: {
+    name: 'Port of Rotterdam',
+    center: [51.98, 3.98],
+    zoom: 9,
+    bounds: [[50.5, 2.5], [53.5, 5.5]],
+    aisBbox: [[51.8, 3.5], [52.3, 4.5]],
+    riskNote: 'Baseline — Massive harbor vessel traffic services active. Pilots operational throughout North Sea approach sectors.',
+    riskScore: '2.1',
+    threat: 'BASELINE',
+    threatSub: 'dense harbor pilotage zone',
+    ports: [
+      { n: 'Maasvlakte Europort', p: [51.96, 4.02] },
+      { n: 'Hook of Holland', p: [51.97, 4.11] },
+      { n: 'Scheveningen', p: [52.10, 4.26] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[52.2, 3.2], [52.05, 3.6], [51.98, 3.9], [51.96, 4.02]],
+        dest: 'west'
+      },
+      inbound: {
+        pts: [[51.96, 4.02], [51.98, 3.9], [52.01, 3.6], [52.1, 3.2]],
+        dest: 'east'
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const anchor = L.circle([52.05, 3.4], { radius: 8000, color: '#f5a623', weight: 1, opacity: 0.4, fillOpacity: 0.05 })
+        .bindTooltip('Rotterdam Maas anchorage', { className: 'v-tip', sticky: true });
+      return [anchor];
+    }
+  },
+  sanfrancisco: {
+    name: 'San Francisco Bay',
+    center: [37.82, -122.42],
+    zoom: 10,
+    bounds: [[36.5, -123.5], [39.0, -121.0]],
+    aisBbox: [[37.6, -122.6], [38.0, -122.3]],
+    riskNote: 'Baseline — US Coast Guard Vessel Traffic Service (VTS) monitoring transits. Golden Gate lanes clear.',
+    riskScore: '1.8',
+    threat: 'BASELINE',
+    threatSub: 'VTS monitoring active',
+    ports: [
+      { n: 'Oakland Port', p: [37.80, -122.31] },
+      { n: 'Richmond Terminal', p: [37.91, -122.37] },
+      { n: 'San Francisco Pier', p: [37.80, -122.40] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[37.80, -122.31], [37.81, -122.41], [37.82, -122.49], [37.79, -122.62], [37.72, -122.75]],
+        dest: 'west'
+      },
+      inbound: {
+        pts: [[37.70, -122.75], [37.78, -122.62], [37.81, -122.49], [37.80, -122.41], [37.80, -122.31]],
+        dest: 'east'
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const ggb = L.polyline([[37.83, -122.48], [37.81, -122.47]], { color: '#ff4d5e', weight: 3, opacity: 0.7 })
+        .bindTooltip('Golden Gate Bridge Span', { className: 'v-tip', sticky: true });
+      return [ggb];
+    }
+  },
+  hormuz: {
+    name: 'Strait of Hormuz [No Live Coverage]',
+    center: [26.05, 56.25],
+    zoom: 8,
+    bounds: [[21.5, 49.0], [30.0, 63.5]],
+    aisBbox: [[23.5, 52.5], [28.0, 60.0]],
+    riskNote: 'Elevated — GNSS interference reported in the northern strait; war-risk premiums above baseline.',
+    riskScore: '7.2',
+    threat: 'ELEVATED',
+    threatSub: 'jamming reports, N. strait',
+    ports: [
+      { n: 'Bandar Abbas', p: [27.140, 56.212] },
+      { n: 'Qeshm', p: [26.955, 56.271] },
+      { n: 'Jask', p: [25.655, 57.775] },
+      { n: 'Fujairah', p: [25.170, 56.355] },
+      { n: 'Khor Fakkan', p: [25.352, 56.365] },
+      { n: 'Sohar', p: [24.567, 56.635] },
+      { n: 'Jebel Ali', p: [25.012, 55.061] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[26.10,54.60],[26.28,55.20],[26.35,55.58],[26.48,55.82],[26.55,56.02],[26.56,56.20],[26.52,56.38],[26.44,56.57],[26.33,56.78],[26.20,57.05],[25.90,57.60],[25.55,58.30],[25.20,59.10]],
+        dest: 'east',
+      },
+      inbound: {
+        pts: [[25.15,59.20],[25.55,58.40],[25.95,57.65],[26.32,57.10],[26.45,56.83],[26.55,56.62],[26.63,56.42],[26.67,56.24],[26.66,56.05],[26.58,55.85],[26.45,55.62],[26.25,55.15],[26.05,54.55]],
+        dest: 'west',
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const inb = L.polyline([[26.32, 57.10], [26.45, 56.83], [26.55, 56.62], [26.63, 56.42], [26.67, 56.24], [26.66, 56.05], [26.58, 55.85], [26.45, 55.62]], { color: '#3aa0ff', weight: 1.6, opacity: 0.55, dashArray: '7 7' });
+      const outb = L.polyline([[26.35, 55.58], [26.48, 55.82], [26.55, 56.02], [26.56, 56.20], [26.52, 56.38], [26.44, 56.57], [26.33, 56.78], [26.20, 57.05]], { color: '#38d1c0', weight: 1.6, opacity: 0.55, dashArray: '7 7' });
+      const fuj = L.circle([25.22, 56.52], {
+        radius: 22000, color: '#f5a623', weight: 1, opacity: 0.4,
+        fillColor: '#f5a623', fillOpacity: 0.05, interactive: true,
+      }).bindTooltip('Fujairah OPL Anchorage — bunkering & STS', { className: 'v-tip', sticky: true });
+      const zone = L.polygon([[27.0, 55.6], [27.2, 56.6], [26.75, 57.1], [26.55, 56.4], [26.6, 55.7]], {
+        color: '#ff4d5e', weight: 1, opacity: 0.35, dashArray: '4 6',
+        fillColor: '#ff4d5e', fillOpacity: 0.04,
+      }).bindTooltip('Reported GNSS jamming / spoofing zone', { className: 'v-tip', sticky: true });
+      return [inb, outb, fuj, zone];
+    }
+  },
+  redsea: {
+    name: 'Red Sea & Bab-el-Mandeb [No Live Coverage]',
+    center: [12.8, 43.2],
+    zoom: 8,
+    bounds: [[9.5, 39.5], [17.5, 47.5]],
+    aisBbox: [[11.5, 41.5], [15.5, 44.5]],
+    riskNote: 'High Alert — Extreme anti-ship drone and missile threat. Coalition naval vessels patrolling transit corridors.',
+    riskScore: '9.4',
+    threat: 'CRITICAL',
+    threatSub: 'anti-ship corridors active',
+    ports: [
+      { n: 'Aden', p: [12.785, 44.974] },
+      { n: 'Djibouti', p: [11.603, 43.141] },
+      { n: 'Assab', p: [13.008, 42.742] },
+      { n: 'Hodeidah', p: [14.805, 42.932] },
+      { n: 'Bab-el-Mandeb anchorage', p: [12.55, 43.45] }
+    ],
+    routes: {
+      outbound: {
+        pts: [[11.2, 44.8], [12.2, 44.0], [12.58, 43.42], [12.72, 43.25], [13.05, 42.95], [13.7, 42.5], [14.8, 42.0], [15.8, 41.2]],
+        dest: 'north',
+      },
+      inbound: {
+        pts: [[15.8, 41.0], [14.8, 41.8], [13.7, 42.3], [13.02, 42.82], [12.68, 43.15], [12.50, 43.32], [12.1, 43.8], [11.1, 44.6]],
+        dest: 'south',
+      }
+    },
+    staticOverlays: (mapInstance) => {
+      const corridors = L.polyline([[11.2, 44.8], [12.2, 44.0], [12.58, 43.42], [12.72, 43.25], [13.7, 42.5], [15.8, 41.2]], { color: '#ff4d5e', weight: 2, opacity: 0.5, dashArray: '5 5' })
+        .bindTooltip('Naval Coalition High-Risk Corridor', { className: 'v-tip', sticky: true });
+      const zone = L.polygon([[12.4, 43.0], [13.3, 42.4], [13.1, 43.7], [12.1, 43.8]], {
+        color: '#ff2d55', weight: 1.5, opacity: 0.35, dashArray: '4 4',
+        fillColor: '#ff2d55', fillOpacity: 0.05,
+      }).bindTooltip('Reported Drone Strike Alert Area', { className: 'v-tip', sticky: true });
+      return [corridors, zone];
+    }
+  }
+};
+
+/* ---------------- status cache engine ---------------- */
+let regionStatuses = {
+  englishchannel: 'unknown',
+  malacca: 'unknown',
+  gibraltar: 'unknown',
+  rotterdam: 'unknown',
+  sanfrancisco: 'unknown',
+  hormuz: 'unknown',
+  redsea: 'unknown'
+};
+
+const STATUS_BADGES = {
+  unknown: '⚪ Untested',
+  checking: '🟡 Testing...',
+  active: '🟢 Active',
+  no_traffic: '🔴 No Traffic'
+};
+
+function loadCachedStatuses() {
+  const cached = localStorage.getItem('maritimeRegionStatuses');
+  if (cached) {
+    try {
+      regionStatuses = { ...regionStatuses, ...JSON.parse(cached) };
+    } catch (e) {
+      console.warn('Failed parsing status cache.');
+    }
+  }
+}
+
+function saveStatuses() {
+  localStorage.setItem('maritimeRegionStatuses', JSON.stringify(regionStatuses));
+}
+
+function populateRegionSelector() {
+  const select = document.getElementById('headerRegionSelect');
+  const currentVal = select.value || currentRegionKey;
+  
+  select.innerHTML = Object.entries(REGIONS).map(([key, r]) => {
+    const status = regionStatuses[key] || 'unknown';
+    const badge = STATUS_BADGES[status];
+    // Strip redundant indicators for displaying clean options inside selector
+    const cleanName = r.name.replace(' [No Live Coverage]', '');
+    return `<option value="${key}">${cleanName} (${badge})</option>`;
+  }).join('');
+  
+  select.value = currentVal;
+}
+
+/* ---------------- map initialization ---------------- */
+const map = L.map('map', {
+  center: [50.6, 1.2],
+  zoom: 8,
+  zoomControl: false,
+  attributionControl: true,
+  maxBounds: [[49.0, -1.5], [52.0, 3.5]],
+  minZoom: 6,
+});
+L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+let baseTileLayer = null;
+let seamarkLayer = null;
+
+function setMapTheme(theme) {
+  if (baseTileLayer) {
+    map.removeLayer(baseTileLayer);
+  }
+  
+  const tileUrl = theme === 'light'
+    ? 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+    
+  baseTileLayer = L.tileLayer(tileUrl, {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/">CARTO</a> · AIS: aisstream.io',
+    subdomains: 'abcd',
+    maxZoom: 12,
+  }).addTo(map);
+
+  if (!seamarkLayer) {
+    seamarkLayer = L.tileLayer('https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png', {
+      maxZoom: 12,
+      opacity: theme === 'light' ? 0.6 : 0.8,
+    });
+  }
+  
+  seamarkLayer.addTo(map);
+}
+
+// Initial default theme call
+setMapTheme('dark');
+
+/* ---------------- variables & databases ---------------- */
+let currentRegionKey = 'englishchannel';
+let activePortMarkers = [];
+let activeOverlays = [];
+
+const TYPES = {
+  crude:     { label: 'Crude Tanker',    color: 'var(--c-crude)' },
+  products:  { label: 'Products Tanker', color: 'var(--c-products)' },
+  lng:       { label: 'LNG Carrier',     color: 'var(--c-lng)' },
+  lpg:       { label: 'LPG Carrier',     color: 'var(--c-lpg)' },
+  container: { label: 'Container Ship',  color: 'var(--c-container)' },
+  bulk:      { label: 'Bulk Carrier',    color: 'var(--c-bulk)' },
+  service:   { label: 'Tug / Service',   color: 'var(--c-service)' },
+};
+function getCss(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+
+const FLAGS = [
+  ['Panama', '🇵🇦', 352], ['Liberia', '🇱🇷', 636], ['Marshall Is.', '🇲🇭', 538],
+  ['Malta', '🇲🇹', 248], ['Bahamas', '🇧🇸', 311], ['Greece', '🇬🇷', 239],
+  ['Singapore', '🇸🇬', 563], ['Hong Kong', '🇭🇰', 477], ['Qatar', '🇶🇦', 466],
+  ['UAE', '🇦🇪', 470], ['India', '🇮🇳', 419], ['Saudi Arabia', '🇸🇦', 403],
+];
+
+const NAMES = {
+  crude: ['DELOS FORTUNE','GULF HORIZON','ORIENT GLORY','SEA MAJESTY','ATLANTIC CROWN','DESERT PEARL','NISOS KEROS','CAPE COMMODORE','AMBER SIRIUS','RED SEA VOYAGER','PACIFIC TRIUMPH','KHALEEJ STAR'],
+  products: ['SILVER GATE','TORM CRESSIDA','HIGH LOYALTY','CLEARWATER BAY','JAG PRABHA','GULF PETROLEUM 4','MARLIN AMETHYST','NORD MAGNOLIA'],
+  lng: ['AL SHAMAL PRIDE','RAS LAFFAN SPIRIT','UMM BAB','LNG CYGNUS','GRACE BARLETA','MRAWEH BAY'],
+  lpg: ['GAS AL AHMADI','CLIPPER ORION','BW CARINA','LADY HANNAH'],
+  container: ['MSC DANIELA IV','EVER OSPREY','CMA CGM TAURUS','X-PRESS ALTAIR','JEBEL ALI TRADER','WAN HAI 377'],
+  bulk: ['OCEAN HARVEST','IRON DUCHESS','STAR CENTAURUS','GOLDEN ZHOUSHAN','ANATOLIAN KARTAL'],
+  service: ['FAIRPLAY 27','GULF SUPPORTER','OFFSHORE HERON','ZAKHER MOON'],
+};
+
+const DESTS = {
+  east: ['NINGBO', 'CHIBA', 'ONSAN', 'YOSU', 'MUNDRA', 'SIKKA', 'SINGAPORE', 'QINGDAO', 'ULSAN', 'MAP TA PHUT'],
+  west: ['RAS TANURA', 'JEBEL ALI', 'JUBAIL', 'MINA AL AHMADI', 'BASRAH OPL', 'RAS LAFFAN', 'DAS ISLAND'],
+  north: ['SUEZ CANAL', 'PIRAEUS', 'ROTTERDAM', 'GENOA', 'PORT SAID', 'JEDDAH'],
+  south: ['SINGAPORE', 'MUMBAI', 'COLOMBO', 'COCHIN', 'DURBAN'],
+  local: ['ANCHORAGE OPL', 'LOCAL PORT', 'FUJAIRAH ANCH'],
+};
+
+let vessels = [];
+let vesselSeq = 0;
+let simSpeed = 60;
+let selectedId = null;
+let liveMode = false;
+let ws = null;
+const liveVessels = new Map();
+
+function setRegion(key) {
+  currentRegionKey = key;
+  const r = REGIONS[key];
+  if (!r) return;
+
+  // 1. Clear old elements
+  activePortMarkers.forEach(m => map.removeLayer(m));
+  activePortMarkers = [];
+
+  activeOverlays.forEach(o => map.removeLayer(o));
+  activeOverlays = [];
+
+  vessels.forEach(v => { if (v.marker) map.removeLayer(v.marker); });
+  vessels = [];
+  
+  liveVessels.forEach(v => { if (v.marker) map.removeLayer(v.marker); });
+  liveVessels.clear();
+  selectedId = null;
+  clearTrail();
+  document.getElementById('detail').classList.remove('open');
+  document.getElementById('riskBar').style.display = '';
+
+  // 2. Adjust View boundaries
+  map.setMaxBounds(null);
+  map.setView(r.center, r.zoom);
+  if (r.bounds) {
+    map.setMaxBounds(r.bounds);
+    map.setMinZoom(r.zoom - 2);
+  }
+
+  // 3. UI and KPIs Updates
+  document.getElementById('riskScore').textContent = r.riskScore;
+  document.getElementById('riskNote').textContent = r.riskNote;
+  document.getElementById('riskFill').style.width = (parseFloat(r.riskScore) * 10) + '%';
+  document.getElementById('threatKpi').textContent = r.threat;
+  document.getElementById('threatKpiSub').textContent = r.threatSub;
+
+  // 4. Generate Port markings
+  r.ports.forEach(pt => {
+    const marker = L.circleMarker(pt.p, { radius: 3, color: '#0b1826', weight: 1.5, fillColor: '#93a5ba', fillOpacity: 1 }).addTo(map);
+    const label = L.marker(pt.p, {
+      icon: L.divIcon({ className: 'port-label', html: pt.n, iconAnchor: [-7, 7] }),
+      interactive: false, keyboard: false,
+    }).addTo(map);
+    activePortMarkers.push(marker, label);
+  });
+
+  // 5. Draw static overlays
+  if (r.staticOverlays) {
+    const list = r.staticOverlays(map);
+    list.forEach(item => {
+      item.addTo(map);
+      activeOverlays.push(item);
+    });
+  }
+
+  // 6. Spawn simulated fleet or reconnect live streams
+  if (liveMode) {
+    const savedKey = localStorage.getItem('aisKey');
+    if (savedKey) {
+      connectLive(savedKey);
+    }
+  } else {
+    seedFleet();
+    renderList();
+    refreshMarkers();
+    updateKpis();
+  }
+}
+
+/* ---------------- simulation math ---------------- */
+function rnd(a, b) { return a + Math.random() * (b - a); }
+function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+function pad(n) { return String(n).padStart(2, '0'); }
+
+function bearing(a, b) {
+  const toR = Math.PI / 180;
+  const dLon = (b[1] - a[1]) * toR;
+  const y = Math.sin(dLon) * Math.cos(b[0] * toR);
+  const x = Math.cos(a[0] * toR) * Math.sin(b[0] * toR) -
+            Math.sin(a[0] * toR) * Math.cos(b[0] * toR) * Math.cos(dLon);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function segNm(a, b) {
+  const dLat = (b[0] - a[0]) * 60;
+  const dLon = (b[1] - a[1]) * 60 * Math.cos(((a[0] + b[0]) / 2) * Math.PI / 180);
+  return Math.hypot(dLat, dLon);
+}
+
+function makeMmsi(mid) { return mid * 1e6 + Math.floor(rnd(100000, 999999)); }
+function makeImo() { return 9 * 1e6 + Math.floor(rnd(100000, 999999)); }
+function makeEta() {
+  const d = new Date(Date.now() + rnd(20, 300) * 3600e3);
+  return `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:00`;
+}
+
+function spawnVessel(type, routeKey, progress, opts = {}) {
+  const r = REGIONS[currentRegionKey];
+  const route = r.routes[routeKey];
+  const flag = pick(FLAGS);
+  const name = opts.name || pick(NAMES[type]);
+  const v = {
+    id: 'sim-' + (++vesselSeq),
+    sim: true,
+    name, type,
+    flag: flag[0], flagEmoji: flag[1],
+    mmsi: makeMmsi(flag[2]),
+    imo: makeImo(),
+    routeKey, route: route ? route.pts : null,
+    seg: 0, segFrac: 0,
+    lat: 0, lon: 0, cog: 0,
+    sog: opts.anchored ? 0 : rnd(...(type === 'lng' ? [15, 18.5] : type === 'container' ? [14, 19] : [11, 14.5])),
+    baseSog: 0,
+    anchored: !!opts.anchored,
+    dark: !!opts.dark,
+    laden: opts.laden !== false,
+    draught: 0,
+    dwt: 0,
+    built: Math.floor(rnd(2003, 2023)),
+    dest: opts.dest || (route ? pick(DESTS[route.dest] || DESTS.east) : pick(DESTS.local)),
+    eta: makeEta(),
+    lastAis: Date.now(),
+    marker: null, note: opts.note || null,
+  };
+  v.baseSog = v.sog;
+  const dwtByType = { crude: [110, 320], products: [45, 115], lng: [85, 145], lpg: [35, 60], container: [50, 160], bulk: [55, 180], service: [1, 5] };
+  v.dwt = Math.round(rnd(...dwtByType[type]) * 1000);
+  v.draught = +(v.laden ? rnd(0.75, 0.95) : rnd(0.4, 0.55)).toFixed(2) * (type === 'crude' ? 22 : type === 'lng' ? 12 : 15);
+  v.draught = +v.draught.toFixed(1);
+
+  if (opts.anchored) {
+    v.lat = opts.pos[0] + rnd(-0.04, 0.04);
+    v.lon = opts.pos[1] + rnd(-0.04, 0.04);
+    v.cog = rnd(0, 360);
+  } else {
+    placeAlongRoute(v, progress);
+  }
+  vessels.push(v);
+  return v;
+}
+
+function placeAlongRoute(v, progress) {
+  const pts = v.route;
+  const lens = [];
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) { const l = segNm(pts[i], pts[i + 1]); lens.push(l); total += l; }
+  let target = total * progress, acc = 0;
+  for (let i = 0; i < lens.length; i++) {
+    if (acc + lens[i] >= target) {
+      v.seg = i;
+      v.segFrac = (target - acc) / lens[i];
+      break;
+    }
+    acc += lens[i];
+  }
+  updateVesselPos(v);
+}
+
+function updateVesselPos(v) {
+  const a = v.route[v.seg], b = v.route[v.seg + 1];
+  v.lat = a[0] + (b[0] - a[0]) * v.segFrac;
+  v.lon = a[1] + (b[1] - a[1]) * v.segFrac;
+  v.cog = bearing(a, b);
+}
+
+function stepVessel(v, dtSec) {
+  if (v.anchored || v.sog < 0.3) return;
+  let nmToGo = v.sog * (dtSec * simSpeed) / 3600;
+  while (nmToGo > 0) {
+    const a = v.route[v.seg], b = v.route[v.seg + 1];
+    const len = segNm(a, b);
+    const remain = len * (1 - v.segFrac);
+    if (nmToGo < remain) {
+      v.segFrac += nmToGo / len;
+      nmToGo = 0;
+    } else {
+      nmToGo -= remain;
+      v.seg++;
+      v.segFrac = 0;
+      if (v.seg >= v.route.length - 1) {
+        v.seg = 0; v.segFrac = 0;
+        v.eta = makeEta();
+        bumpTransits();
+        nmToGo = 0;
+      }
+    }
+  }
+  v.sog = Math.max(0.5, v.baseSog + Math.sin(Date.now() / 40000 + v.mmsi % 10) * 0.6);
+  updateVesselPos(v);
+  v.lastAis = Date.now();
+}
+
+function seedFleet() {
+  const r = REGIONS[currentRegionKey];
+  const routeKeys = Object.keys(r.routes);
+
+  const plan = [
+    ['crude', 'outbound', 4], ['crude', 'inbound', 3],
+    ['products', 'outbound', 3], ['products', 'inbound', 2],
+    ['lng', 'outbound', 2], ['lpg', 'inbound', 1],
+    ['container', 'outbound', 3], ['container', 'inbound', 3],
+    ['bulk', 'inbound', 2], ['bulk', 'outbound', 2]
+  ];
+  
+  const used = new Set();
+  plan.forEach(([type, rDir, n]) => {
+    const rKey = r.routes[rDir] ? rDir : pick(routeKeys);
+    if (!r.routes[rKey]) return;
+
+    for (let i = 0; i < n; i++) {
+      let name; let guard = 0;
+      do { name = pick(NAMES[type]); } while (used.has(name) && ++guard < 20);
+      used.add(name);
+      spawnVessel(type, rKey, Math.random(), { 
+        name, 
+        laden: rDir !== 'inbound',
+      });
+    }
+  });
+  
+  if (r.ports.length > 0) {
+    const anchPort = r.ports[r.ports.length - 1];
+    for (let i = 0; i < 5; i++) {
+      const t = pick(['crude', 'products', 'bulk', 'lpg']);
+      spawnVessel(t, null, 0, { 
+        anchored: true, 
+        pos: anchPort.p, 
+        dest: anchPort.n.toUpperCase(), 
+        laden: Math.random() > 0.5 
+      });
+    }
+  }
+}
+
+function vesselSvg(v) {
+  const c = v.dark ? getCss('--c-dark') : (TYPES[v.type] ? getCss(TYPES[v.type].color) : '#fff');
+  const rot = v.cog.toFixed(0);
+  if (v.anchored || v.sog < 0.5) {
+    return `<svg width="16" height="16" viewBox="-8 -8 16 16">
+      <circle r="4.2" fill="${c}" stroke="#0a0f16" stroke-width="1.2"/>
+    </svg>`;
+  }
+  return `<svg width="20" height="20" viewBox="-10 -10 20 20">
+    <g transform="rotate(${rot})">
+      <path d="M0,-7.5 L4.6,6 L0,3.4 L-4.6,6 Z" fill="${c}" stroke="#0a0f16" stroke-width="1"/>
+    </g>
+  </svg>`;
+}
+
+function makeIcon(v) {
+  return L.divIcon({
+    className: 'vessel-icon' + (v.id === selectedId ? ' vm-sel' : ''),
+    html: vesselSvg(v),
+    iconSize: [20, 20], iconAnchor: [10, 10],
+  });
+}
+
+function ensureMarker(v) {
+  if (!v.marker) {
+    v.marker = L.marker([v.lat, v.lon], { icon: makeIcon(v) }).addTo(map);
+    v.marker.bindTooltip(() => `${v.name} · ${v.sog.toFixed(1)} kn`, { className: 'v-tip', direction: 'top', offset: [0, -8] });
+    v.marker.on('click', () => selectVessel(v.id));
+  } else {
+    v.marker.setLatLng([v.lat, v.lon]);
+    v.marker.setIcon(makeIcon(v));
+  }
+}
+
+let trailLine = null, projLine = null;
+function updateTrail(v) {
+  clearTrail();
+  if (!v || !v.route || v.anchored) return;
+  const past = v.route.slice(0, v.seg + 1).concat([[v.lat, v.lon]]);
+  const future = [[v.lat, v.lon]].concat(v.route.slice(v.seg + 1));
+  trailLine = L.polyline(past, { color: 'var(--text)', weight: 1.6, opacity: 0.5, interactive: false }).addTo(map);
+  projLine = L.polyline(future, { color: 'var(--text)', weight: 1.2, opacity: 0.25, dashArray: '3 6', interactive: false }).addTo(map);
+}
+function clearTrail() {
+  if (trailLine) { map.removeLayer(trailLine); trailLine = null; }
+  if (projLine) { map.removeLayer(projLine); projLine = null; }
+}
+
+const typeFilterState = {};
+Object.keys(TYPES).forEach(k => typeFilterState[k] = true);
+typeFilterState.dark = true;
+
+function buildFilters() {
+  const el = document.getElementById('typeFilters');
+  const items = Object.entries(TYPES).map(([k, t]) => ({ k, label: t.label.split(' ')[0], color: t.color }));
+  items.push({ k: 'dark', label: 'Dark', color: 'var(--c-dark)' });
+  el.innerHTML = items.map(i =>
+    `<div class="chip on" data-k="${i.k}"><span class="sw" style="background:${i.color}"></span>${i.label}</div>`).join('');
+  el.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+    const k = ch.dataset.k;
+    typeFilterState[k] = !typeFilterState[k];
+    ch.classList.toggle('off', !typeFilterState[k]);
+    renderList(); refreshMarkers();
+  }));
+}
+
+function visibleVessels() {
+  const q = document.getElementById('searchBox').value.trim().toUpperCase();
+  return allVessels().filter(v => {
+    if (!Number.isFinite(v.lat) || !Number.isFinite(v.lon)) return false;
+    if (v.dark && !typeFilterState.dark) return false;
+    if (!v.dark && !typeFilterState[v.type]) return false;
+    if (q && !(v.name.includes(q) || String(v.mmsi).includes(q) || String(v.imo).includes(q))) return false;
+    return true;
+  });
+}
+function allVessels() {
+  return liveMode ? [...liveVessels.values()] : vessels;
+}
+
+function renderList() {
+  const list = visibleVessels().sort((a, b) => b.sog - a.sog);
+  document.getElementById('vesselCnt').textContent = `(${list.length})`;
+  const el = document.getElementById('vesselList');
+  el.innerHTML = list.map(v => {
+    const t = TYPES[v.type] || TYPES.bulk;
+    const c = v.dark ? getCss('--c-dark') : getCss(t.color);
+    return `<div class="v-row ${v.id === selectedId ? 'sel' : ''}" data-id="${v.id}">
+      <div class="v-ic" style="background:${c}22;color:${c}">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2 19 20 12 16 5 20Z"/></svg>
+      </div>
+      <div class="v-meta">
+        <div class="v-name">${v.name} ${v.dark ? '<span class="badge-dark">DARK</span>' : ''}</div>
+        <div class="v-sub">${t.label} · ${v.flagEmoji || ''} ${v.flag} · → ${v.dest}</div>
+      </div>
+      <div class="v-right">
+        <div class="v-sog mono">${v.sog.toFixed(1)} kn</div>
+        <div class="v-st">${v.anchored || v.sog < 0.5 ? 'At anchor' : 'Underway'}</div>
+      </div>
+    </div>`;
+  }).join('');
+  el.querySelectorAll('.v-row').forEach(r => r.addEventListener('click', () => selectVessel(r.dataset.id, true)));
+}
+
+function selectVessel(id, fly) {
+  selectedId = id;
+  const v = allVessels().find(x => x.id === id);
+  if (!v) return;
+  const t = TYPES[v.type] || TYPES.bulk;
+  const c = v.dark ? getCss('--c-dark') : getCss(t.color);
+  document.getElementById('detail').classList.add('open');
+  document.getElementById('riskBar').style.display = 'none';
+  const tag = document.getElementById('dType');
+  tag.textContent = (v.dark ? '⚠ ' : '') + t.label;
+  tag.style.background = c + '26'; tag.style.color = c;
+  document.getElementById('dName').textContent = v.name;
+  document.getElementById('dFlag').textContent = `${v.flagEmoji || ''} ${v.flag} flag · Call sign ${callsign(v)}`;
+  const alertEl = document.getElementById('dAlert');
+  if (v.note) { alertEl.style.display = 'block'; alertEl.textContent = v.note; }
+  else alertEl.style.display = 'none';
+  updateDetailLive(v);
+  if (fly) map.flyTo([v.lat, v.lon], Math.max(map.getZoom(), 9), { duration: 0.8 });
+  updateTrail(v);
+  renderList(); refreshMarkers();
+}
+function callsign(v) {
+  const a = 'ABCDEFGHJKLMNPQRSTVWXYZ'; let s = '';
+  let seed = v.mmsi;
+  for (let i = 0; i < 4; i++) { s += a[seed % a.length]; seed = Math.floor(seed / 7) + 13; }
+  return s;
+}
+function updateDetailLive(v) {
+  document.getElementById('dSog').textContent = v.sog.toFixed(1) + ' kn';
+  document.getElementById('dCog').textContent = String(Math.round(v.cog)).padStart(3, '0') + '°';
+  document.getElementById('dStatus').textContent = v.anchored || v.sog < 0.5 ? 'At anchor' : 'Underway using engine';
+  document.getElementById('dDraught').textContent = (v.draught || 0).toFixed(1) + ' m';
+  document.getElementById('dDest').textContent = v.dest || '—';
+  document.getElementById('dEta').textContent = v.eta || '—';
+  document.getElementById('dDwt').textContent = v.dwt ? (v.dwt / 1000).toFixed(0) + 'k t' : '—';
+  document.getElementById('dBuilt').textContent = v.built || '—';
+  document.getElementById('dMmsi').textContent = v.mmsi;
+  document.getElementById('dImo').textContent = v.imo || '—';
+  document.getElementById('dPos').textContent =
+    `${Math.abs(v.lat).toFixed(4)}°${v.lat >= 0 ? 'N' : 'S'}  ${Math.abs(v.lon).toFixed(4)}°${v.lon >= 0 ? 'E' : 'W'}`;
+  const ago = Math.round((Date.now() - v.lastAis) / 1000);
+  document.getElementById('dLast').textContent = v.dark && v.anchored ? 'AIS: gap 6h+' : `AIS: ${ago < 5 ? 'just now' : ago + 's ago'}`;
+}
+document.getElementById('detailClose').addEventListener('click', () => {
+  selectedId = null;
+  document.getElementById('detail').classList.remove('open');
+  document.getElementById('riskBar').style.display = '';
+  clearTrail(); renderList(); refreshMarkers();
+});
+
+const events = [];
+const EVENT_KINDS = [
+  { type: 'TSS Entry', color: '#3aa0ff', w: 5, cond: v => v.sog > 3, txt: v => `<b data-id="${v.id}">${v.name}</b> entered the Traffic Separation Scheme, ${v.cog > 90 && v.cog < 270 ? 'eastbound / southbound' : 'westbound / northbound'} at ${v.sog.toFixed(1)} kn.` },
+  { type: 'Anchored', color: '#f5a623', w: 3, cond: v => v.anchored && !v.dark, txt: v => `<b data-id="${v.id}">${v.name}</b> anchored near local port complex — awaiting bunkering/routing orders.` },
+  { type: 'Speed Drop', color: '#f5a623', w: 3, cond: v => v.sog > 6, txt: v => `<b data-id="${v.id}">${v.name}</b> reduced speed to ${(v.sog * 0.5).toFixed(1)} kn inside main corridors.` },
+  { type: 'Escort Alert', color: '#b07ce8', w: 2, cond: v => !v.dark, txt: v => `Security notification: <b data-id="${v.id}">${v.name}</b> entering high-risk sector accompanied by coalition frigate.` },
+  { type: 'Port Call', color: '#2fd180', w: 3, txt: v => `<b data-id="${v.id}">${v.name}</b> ETA updated: ${v.dest} ${v.eta} UTC.` },
+];
+function pushEvent(kind, v) {
+  const d = new Date();
+  events.unshift({ kind, v, time: `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` });
+  if (events.length > 60) events.pop();
+  document.getElementById('eventCnt').textContent = `(${events.length})`;
+  renderEvents();
+}
+function renderEvents() {
+  const el = document.getElementById('eventList');
+  el.innerHTML = events.map(e => `
+    <div class="ev-row">
+      <div class="ev-head">
+        <span class="ev-type" style="color:${e.kind.color}">${e.kind.type}</span>
+        <span class="ev-time mono">${e.time} UTC</span>
+      </div>
+      <div class="ev-body">${e.kind.txt(e.v)}</div>
+    </div>`).join('');
+  el.querySelectorAll('b[data-id]').forEach(b => b.addEventListener('click', () => selectVessel(b.dataset.id, true)));
+}
+function randomEvent() {
+  const all = allVessels();
+  if (!all.length) return;
+  const v = pick(all);
+  const kinds = EVENT_KINDS.filter(k => !k.cond || k.cond(v));
+  if (!kinds.length) return;
+  const total = kinds.reduce((s, k) => s + k.w, 0);
+  let r = Math.random() * total;
+  const kind = kinds.find(k => (r -= k.w) <= 0) || kinds[0];
+  pushEvent(kind, v);
+}
+
+let transits24 = 104, tankerTransits = 41;
+function bumpTransits() {
+  transits24++;
+  if (Math.random() < 0.55) tankerTransits++;
+  document.getElementById('kpiTransits').textContent = transits24;
+  document.getElementById('kpiTankerTransits').textContent = tankerTransits;
+}
+function updateKpis() {
+  const all = allVessels();
+  document.getElementById('kpiVessels').textContent = all.length;
+  document.getElementById('kpiTankers').textContent =
+    all.filter(v => ['crude', 'products', 'lng', 'lpg'].includes(v.type)).length;
+  document.getElementById('kpiDark').textContent = all.filter(v => v.dark).length;
+  const flow = 20.5 + Math.sin(Date.now() / 90000) * 0.8;
+  document.getElementById('kpiFlow').innerHTML =
+    `${flow.toFixed(1)}M <span class="${flow < 20.4 ? 'dn' : 'up'}">${flow < 20.4 ? '▾' : '▴'}</span>`;
+}
+function tickClock() {
+  const d = new Date();
+  document.getElementById('clockUtc').textContent =
+    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  const g = new Date(d.getTime() + 4 * 3600e3);
+  document.getElementById('clockGst').textContent = `${pad(g.getUTCHours())}:${pad(g.getUTCMinutes())}`;
+}
+
+/* ---------------- Day/Night Theme engine ---------------- */
+let currentTheme = 'dark';
+
+function initTheme() {
+  // Check localStorage first, fallback to system settings
+  const cachedTheme = localStorage.getItem('maritimeTheme');
+  if (cachedTheme) {
+    currentTheme = cachedTheme;
+  } else {
+    const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+    currentTheme = prefersLight ? 'light' : 'dark';
+  }
+  applyTheme(currentTheme);
+}
+
+function applyTheme(theme) {
+  const htmlEl = document.documentElement;
+  const iconEl = document.getElementById('themeToggleIcon');
+  
+  if (theme === 'light') {
+    htmlEl.classList.add('light-theme');
+    // Sun icon path
+    iconEl.innerHTML = `<path d="M8 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm0 1a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM8 0a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 0zm0 13a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-1 0v-2A.5.5 0 0 1 8 13zm8-5a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2a.5.5 0 0 1 .5.5zM3 8a.5.5 0 0 1-.5.5h-2a.5.5 0 0 1 0-1h2A.5.5 0 0 1 3 8zm10.657-5.657a.5.5 0 0 1 0 .707l-1.414 1.415a.5.5 0 1 1-.707-.708l1.414-1.414a.5.5 0 0 1 .707 0zm-9.193 9.193a.5.5 0 0 1 0 .707L3.05 13.657a.5.5 0 0 1-.707-.707l1.414-1.414a.5.5 0 0 1 .707 0zm9.193 2.121a.5.5 0 0 1-.707 0l-1.414-1.414a.5.5 0 0 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .707zM4.464 4.465a.5.5 0 0 1-.707 0L2.343 3.05a.5.5 0 1 1 .707-.707l1.414 1.414a.5.5 0 0 1 0 .708z"/>`;
+  } else {
+    htmlEl.classList.remove('light-theme');
+    // Moon icon path
+    iconEl.innerHTML = `<path d="M6 .278a.768.768 0 0 1 .08.858 7.208 7.208 0 0 0-.878 3.46c0 4.021 3.278 7.277 7.318 7.277.527 0 1.04-.055 1.533-.16a.787.787 0 0 1 .81.316.733.733 0 0 1-.031.893A8.349 8.349 0 0 1 8.344 16C3.734 16 0 12.286 0 7.71 0 4.266 2.114 1.312 5.124.06A.752.752 0 0 1 6 .278z"/>`;
+  }
+  
+  setMapTheme(theme);
+  localStorage.setItem('maritimeTheme', theme);
+}
+
+document.getElementById('themeToggleBtn').addEventListener('click', () => {
+  currentTheme = currentTheme === 'light' ? 'dark' : 'light';
+  applyTheme(currentTheme);
+});
+
+// Sync changes if operating system settings update
+window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', e => {
+  if (!localStorage.getItem('maritimeTheme')) {
+    currentTheme = e.matches ? 'light' : 'dark';
+    applyTheme(currentTheme);
+  }
+});
+
+/* ================== EDGE CONTROLLER CONNECTOR ================== */
+const modalBg = document.getElementById('modalBg');
+const wsStatus = document.getElementById('wsStatus');
+
+let lastLiveMsg = 0;
+let liveMsgCount = 0;
+let testTimer = null;
+
+function openModal() {
+  document.getElementById('apiKeyInput').value = localStorage.getItem('aisKey') || '';
+  modalBg.classList.add('open');
+}
+document.getElementById('settingsBtn').addEventListener('click', openModal);
+document.getElementById('feedBadge').addEventListener('click', openModal);
+document.getElementById('modalCancel').addEventListener('click', () => modalBg.classList.remove('open'));
+document.getElementById('modalDisconnect').addEventListener('click', () => {
+  disconnectLive(); modalBg.classList.remove('open');
+});
+
+document.getElementById('modalConnect').addEventListener('click', () => {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  
+  if (!key) { wsStatus.textContent = 'Enter an API key first.'; wsStatus.style.color = 'var(--red)'; return; }
+  
+  localStorage.setItem('aisKey', key);
+  connectLive(key);
+});
+
+document.getElementById('resetStatusesBtn').addEventListener('click', () => {
+  Object.keys(regionStatuses).forEach(k => regionStatuses[k] = 'unknown');
+  saveStatuses();
+  populateRegionSelector();
+  wsStatus.textContent = 'Status registry reset. All zones set to untested.';
+  wsStatus.style.color = 'var(--muted)';
+});
+
+function connectLive(key) {
+  disconnectLive(true);
+  wsStatus.textContent = 'Contacting secure serverless routing gateway...'; wsStatus.style.color = 'var(--muted)';
+  
+  regionStatuses[currentRegionKey] = 'checking';
+  saveStatuses();
+  populateRegionSelector();
+
+  if (testTimer) clearTimeout(testTimer);
+
+  const targetUrl = `${SECURE_PROXY_URL}?apiKey=${encodeURIComponent(key)}`;
+
+  try {
+    ws = new WebSocket(targetUrl);
+  } catch (e) {
+    wsStatus.textContent = 'Tunnel allocation failed: ' + e.message; wsStatus.style.color = 'var(--red)'; return;
+  }
+
+  // Diagnostic feedback timer
+  testTimer = setTimeout(() => {
+    if (liveMode && liveMsgCount === 0) {
+      regionStatuses[currentRegionKey] = 'no_traffic';
+      saveStatuses();
+      populateRegionSelector();
+      wsStatus.textContent = 'Warning: No live data feed returned. Antennas may be offline.';
+      wsStatus.style.color = 'var(--red)';
+    }
+  }, 15000);
+
+  ws.onopen = () => {
+    const activeBBox = REGIONS[currentRegionKey].aisBbox;
+    ws.send(JSON.stringify({
+      APIKey: key,
+      BoundingBoxes: [activeBBox],
+      FilterMessageTypes: ['PositionReport', 'ShipStaticData'],
+    }));
+    lastLiveMsg = 0; liveMsgCount = 0;
+    wsStatus.textContent = 'Routing established. Synchronizing telemetry...'; wsStatus.style.color = 'var(--green)';
+    setLiveMode(true);
+    setTimeout(() => modalBg.classList.remove('open'), 1200);
+  };
+
+  ws.onmessage = (msg) => {
+    try {
+      const data = msg.data;
+      if (typeof data !== 'string') return;
+      
+      const m = JSON.parse(data);
+      if (m.error) {
+        wsStatus.textContent = 'Serverless rejection: ' + m.error; wsStatus.style.color = 'var(--red)';
+        liveError('TUNNEL DENIED');
+        return;
+      }
+
+      if (liveMsgCount === 0) {
+        if (testTimer) clearTimeout(testTimer);
+        regionStatuses[currentRegionKey] = 'active';
+        saveStatuses();
+        populateRegionSelector();
+      }
+
+      lastLiveMsg = Date.now(); 
+      liveMsgCount++;
+      handleAis(m);
+    } catch (e) { 
+      console.warn('Malformed server message skipped.');
+    }
+  };
+
+  ws.onerror = () => { 
+    wsStatus.textContent = 'Connection refused. Verify your proxy worker deployment & environment keys.'; wsStatus.style.color = 'var(--red)'; 
+  };
+
+  ws.onclose = () => {
+    if (liveMode) {
+      liveError('DISCONNECTED');
+      const savedKey = localStorage.getItem('aisKey');
+      if (savedKey) {
+        setTimeout(() => { if (liveMode && (!ws || ws.readyState === WebSocket.CLOSED)) connectLive(savedKey); }, 5000);
+      }
+    }
+  };
+}
+
+function liveError(label) {
+  const badge = document.getElementById('feedBadge');
+  badge.classList.remove('live');
+  document.getElementById('feedLabel').textContent = 'LIVE AIS · ' + label;
+}
+
+setInterval(() => {
+  if (!liveMode || !ws || ws.readyState !== WebSocket.OPEN) return;
+  const silent = Date.now() - lastLiveMsg;
+  if (liveMsgCount === 0) {
+    document.getElementById('feedLabel').textContent = 'LIVE AIS · CONNECTING';
+    wsStatus.textContent = 'Polling live coverage antennas...';
+    wsStatus.style.color = 'var(--amber)';
+  } else if (silent > 120000) {
+    document.getElementById('feedLabel').textContent = 'LIVE AIS · STALLED';
+  } else {
+    document.getElementById('feedLabel').textContent = 'LIVE AIS · STREAMING';
+    document.getElementById('feedBadge').classList.add('live');
+  }
+  const cutoff = Date.now() - 20 * 60000;
+  liveVessels.forEach((v, k) => {
+    if (v.lastAis < cutoff) {
+      if (v.marker) map.removeLayer(v.marker);
+      liveVessels.delete(k);
+    }
+  });
+}, 10000);
+
+function disconnectLive(silent) {
+  if (testTimer) clearTimeout(testTimer);
+  if (ws) { ws.onclose = null; ws.close(); ws = null; }
+  if (liveMode) setLiveMode(false);
+  if (!silent) { wsStatus.textContent = 'Simulated feed re-engaged.'; wsStatus.style.color = 'var(--muted)'; }
+}
+
+function setLiveMode(on) {
+  liveMode = on;
+  document.getElementById('feedLabel').textContent = on ? 'LIVE AIS · STREAMING' : 'SIMULATED FEED';
+  document.getElementById('feedBadge').classList.toggle('live', on);
+  document.getElementById('timeCtl').style.display = on ? 'none' : '';
+  vessels.forEach(v => { if (v.marker) { map.removeLayer(v.marker); v.marker = null; } });
+  liveVessels.forEach(v => { if (v.marker) { map.removeLayer(v.marker); v.marker = null; } });
+  if (!on) liveVessels.clear();
+  selectedId = null; clearTrail();
+  document.getElementById('detail').classList.remove('open');
+  document.getElementById('riskBar').style.display = '';
+  refreshMarkers(); renderList(); updateKpis();
+}
+
+function guessType(shipType) {
+  if (shipType >= 80 && shipType <= 89) return 'crude';
+  if (shipType >= 70 && shipType <= 79) return 'container';
+  if (shipType >= 60 && shipType <= 69) return 'bulk';
+  if (shipType >= 50 && shipType <= 59) return 'service';
+  return 'bulk';
+}
+
+function handleAis(m) {
+  const meta = m.MetaData || {};
+  const mmsi = meta.MMSI;
+  if (!mmsi) return;
+  let v = liveVessels.get(mmsi);
+  if (!v) {
+    v = {
+      id: 'live-' + mmsi, sim: false, mmsi,
+      name: (meta.ShipName || 'MMSI ' + mmsi).trim(),
+      type: 'bulk', flag: midToFlag(mmsi), flagEmoji: '',
+      lat: meta.latitude, lon: meta.longitude,
+      sog: 0, cog: 0, anchored: false, dark: false,
+      dest: '—', eta: '—', dwt: 0, built: '—', imo: '—', draught: 0,
+      lastAis: Date.now(), marker: null, route: null, note: null,
+    };
+    liveVessels.set(mmsi, v);
+  }
+  if (m.MessageType === 'PositionReport') {
+    const p = m.Message.PositionReport;
+    v.lat = p.Latitude; v.lon = p.Longitude;
+    v.sog = p.Sog || 0; v.cog = p.Cog || 0;
+    v.anchored = v.sog < 0.5;
+    v.lastAis = Date.now();
+  } else if (m.MessageType === 'ShipStaticData') {
+    const s = m.Message.ShipStaticData;
+    if (s.Name) v.name = s.Name.trim();
+    v.type = guessType(s.Type || 0);
+    v.dest = (s.Destination || '—').trim();
+    v.imo = s.ImoNumber || '—';
+    v.draught = s.MaximumStaticDraught || 0;
+    if (s.Eta) v.eta = `${pad(s.Eta.Month)}-${pad(s.Eta.Day)} ${pad(s.Eta.Hour)}:${pad(s.Eta.Minute)}`;
+  }
+}
+
+function midToFlag(mmsi) {
+  const mid = Math.floor(mmsi / 1e6);
+  const table = { 352:'Panama',353:'Panama',354:'Panama',370:'Panama',371:'Panama',372:'Panama',373:'Panama',
+    636:'Liberia',637:'Liberia',538:'Marshall Is.',215:'Malta',229:'Malta',248:'Malta',249:'Malta',
+    308:'Bahamas',309:'Bahamas',311:'Bahamas',237:'Greece',239:'Greece',240:'Greece',241:'Greece',
+    563:'Singapore',564:'Singapore',565:'Singapore',566:'Singapore',477:'Hong Kong',466:'Qatar',
+    470:'UAE',471:'UAE',419:'India',403:'Saudi Arabia',422:'Iran',425:'Israel',511:'Palau',613:'Cameroon' };
+  return table[mid] || 'MID ' + mid;
+}
+
+/* ---------------- UI wiring ---------------- */
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  const isV = t.dataset.tab === 'vessels';
+  document.getElementById('vesselList').style.display = isV ? '' : 'none';
+  document.getElementById('eventList').style.display = isV ? 'none' : '';
+  document.getElementById('typeFilters').style.display = isV ? '' : 'none';
+}));
+document.getElementById('searchBox').addEventListener('input', () => { renderList(); refreshMarkers(); });
+document.querySelectorAll('#timeCtl button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#timeCtl button').forEach(x => x.classList.remove('on'));
+  b.classList.add('on');
+  simSpeed = +b.dataset.speed;
+}));
+
+// Setup header dropdown switcher
+document.getElementById('headerRegionSelect').addEventListener('change', (e) => {
+  const key = e.target.value;
+  localStorage.setItem('monitoringRegion', key);
+  setRegion(key);
+});
+
+// About modal toggles
+const aboutModal = document.getElementById('aboutModalBg');
+document.getElementById('aboutBtn').addEventListener('click', () => aboutModal.classList.add('open'));
+document.getElementById('aboutModalCloseBtn').addEventListener('click', () => aboutModal.classList.remove('open'));
+
+function refreshMarkers() {
+  const vis = new Set(visibleVessels().map(v => v.id));
+  allVessels().forEach(v => {
+    if (vis.has(v.id)) ensureMarker(v);
+    else if (v.marker) { map.removeLayer(v.marker); v.marker = null; }
+  });
+}
+
+/* ---------------- main loops ---------------- */
+let lastTick = Date.now();
+function tick() {
+  const now = Date.now();
+  const dt = (now - lastTick) / 1000;
+  lastTick = now;
+  if (!liveMode) vessels.forEach(v => stepVessel(v, dt));
+  refreshMarkers();
+  const sel = allVessels().find(v => v.id === selectedId);
+  if (sel) { updateDetailLive(sel); if (!liveMode) updateTrail(sel); }
+}
+
+// Initial bootstrapper
+(async function init() {
+  initTheme();
+  await resolveProxyConfig();
+  loadCachedStatuses();
+  
+  const savedRegion = localStorage.getItem('monitoringRegion') || 'englishchannel';
+  setRegion(savedRegion);
+  
+  populateRegionSelector();
+  buildFilters();
+  renderList();
+  refreshMarkers();
+  updateKpis();
+  tickClock();
+
+  [0, 1, 2, 3].forEach(() => randomEvent());
+
+  setInterval(tick, 1000);
+  setInterval(tickClock, 1000);
+  setInterval(updateKpis, 5000);
+  setInterval(() => { renderList(); }, 4000);
+  setInterval(randomEvent, 22000);
+
+  const savedKey = localStorage.getItem('aisKey');
+  if (savedKey) {
+    connectLive(savedKey);
+  }
+})();
+</script>
+</body>
+</html>
