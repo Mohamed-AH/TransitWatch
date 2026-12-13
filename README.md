@@ -68,6 +68,7 @@ Real-time vessel tracking is powered by [aisstream.io](https://aisstream.io). To
 
 ## Attribution
 
-- Map tiles: [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, styled by [CARTO](https://carto.com/)
+- Map tiles: [Esri](https://www.esri.com/) Canvas basemaps (World Light/Dark Gray Base), HERE, Garmin, FAO, NOAA, USGS
+- Nautical overlay: [OpenSeaMap](https://www.openseamap.org/)
 - AIS data: [aisstream.io](https://aisstream.io)
 - Mapping library: [Leaflet](https://leafletjs.com/)
